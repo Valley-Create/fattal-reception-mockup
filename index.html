@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>מוקאפ עמדת קבלה</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@500;700;800&display=swap">
+<style>
+/* Layout: one lobby photo fills the viewport; the video is mapped onto the measured green-screen quad of that photo
+   (perspective via matrix3d, so angled screens work too). A quiet glass pill bar switches concepts; a second small bar switches lobbies. */
+:root{
+  --bg:#0E1424; --ink:#F3F6FC; --muted:rgba(243,246,252,.62); --glass:rgba(14,20,36,.42); --glass-line:rgba(255,255,255,.16);
+  --active:#FFDA20; --active-ink:#1A2855;
+}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#E9EEF6}}
+:root[data-theme="light"]{--bg:#E9EEF6}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);font-family:"Assistant","Arial Hebrew",Arial,sans-serif;direction:rtl;overflow:hidden}
+.stage{position:fixed;inset:0;display:grid;place-items:center}
+.scene{position:relative;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.35)}
+.scene>img{position:absolute;inset:0;width:100%;height:100%;display:block}
+/* the screen is a 9:16 box placed at the top-left and warped onto the photo's screen quad */
+.screen{position:absolute;left:0;top:0;width:1080px;height:1920px;transform-origin:0 0;overflow:hidden;background:#000;direction:ltr}
+.screen video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+/* soft panel glare so the video reads as a lit screen, not a sticker */
+.screen::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(118deg,rgba(255,255,255,.10) 0%,rgba(255,255,255,.03) 28%,rgba(255,255,255,0) 46%),radial-gradient(120% 60% at 50% 0%,rgba(255,255,255,.05),transparent 60%);
+  box-shadow:inset 0 0 0 6px rgba(0,0,0,.55),inset 0 0 72px rgba(0,0,0,.25)}
+.bar{position:fixed;left:50%;transform:translateX(-50%);z-index:5;
+  display:flex;gap:4px;padding:5px;border-radius:999px;background:var(--glass);border:1px solid var(--glass-line);
+  -webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2);max-width:calc(100vw - 32px);overflow-x:auto;scrollbar-width:none}
+.bar.concepts{bottom:max(16px,env(safe-area-inset-bottom))}
+.bar.lobbies{top:max(16px,env(safe-area-inset-top));padding:4px}
+.bar button{all:unset;cursor:pointer;white-space:nowrap;font-weight:700;font-size:14px;line-height:1;color:var(--muted);padding:9px 14px;border-radius:999px;transition:background .25s,color .25s}
+.bar.lobbies button{font-size:13px;padding:7px 12px}
+.bar button:hover{color:var(--ink)}
+.bar button[aria-pressed="true"]{background:var(--active);color:var(--active-ink)}
+.bar.lobbies button[aria-pressed="true"]{background:rgba(255,255,255,.88);color:#1A2855}
+.bar button:focus-visible{outline:2px solid var(--active);outline-offset:2px}
+.bar .n{font-weight:800;margin-inline-end:6px;opacity:.8}
+.bar .lab{font-weight:800;color:var(--muted);font-size:12px;padding:7px 8px 7px 4px;align-self:center}
+@media (prefers-reduced-motion:reduce){.bar button{transition:none}}
+/* "כולם במקביל": four screens side by side, as large as the viewport allows above the bar */
+.wall{position:fixed;inset:0;z-index:3;display:none;align-items:center;justify-content:center;gap:clamp(10px,1.6vw,24px);
+  padding:16px 16px 76px;background:var(--bg)}
+body.all .wall{display:flex}
+body.all .stage,body.all .bar.lobbies{visibility:hidden}
+.tile{display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0}
+.tile .scr{width:var(--tw);aspect-ratio:9/16;
+  background:#000;border-radius:10px;overflow:hidden;box-shadow:0 0 0 5px #111,0 18px 40px -16px rgba(0,0,0,.6)}
+.tile video{width:100%;height:100%;object-fit:cover;display:block;cursor:pointer}
+.tile .scr{position:relative}
+/* עצירה וניגון לכל סרטון בנפרד: כפתור זכוכית קטן בפינה, מתחזק כשעוברים עליו או כשהסרטון עצור */
+.pp{all:unset;cursor:pointer;position:absolute;left:10px;bottom:10px;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;
+  background:rgba(14,20,36,.45);border:1px solid rgba(255,255,255,.22);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+  opacity:.55;transition:opacity .2s,transform .2s}
+.tile:hover .pp,.pp:focus-visible,.tile.paused .pp{opacity:1}
+.pp:focus-visible{outline:2px solid var(--active);outline-offset:2px}
+.pp svg{width:16px;height:16px;fill:#fff}
+.pp .i-play{display:none}.tile.paused .pp .i-play{display:block}.tile.paused .pp .i-pause{display:none}
+@media (prefers-reduced-motion:reduce){.pp{transition:none}}
+.tile .lb{font-weight:700;font-size:15px;color:var(--muted);white-space:nowrap}
+.tile .lb b{font-weight:800;color:var(--active);margin-inline-end:6px}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]) .tile .lb{color:#3A4766}:root:not([data-theme="dark"]) .tile .lb b{color:#1A2855}}
+:root[data-theme="light"] .tile .lb{color:#3A4766}:root[data-theme="light"] .tile .lb b{color:#1A2855}
+/* כפתור הפעלה משותף, צמוד מעל הסרטונים; הקיר תמיד כהה כדי שהקו הלבן ייראה */
+.playall{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:14px;line-height:1;color:#fff;
+  background:transparent;border:1.5px solid #fff;padding:9px 16px;border-radius:999px;white-space:nowrap;transition:background .2s}
+.playall:hover{background:rgba(255,255,255,.12)}
+.playall svg{width:13px;height:13px;fill:currentColor}
+.playall:focus-visible{outline:2px solid var(--active);outline-offset:3px}
+.wall{flex-direction:column;gap:18px;background:#0E1424}
+/* שורה אחת לגובה כל המסך, נגללת הצידה */
+.wall{--g:clamp(10px,1.6vw,24px);--tw:calc((100vh - 92px - 50px - 32px - 18px - 40px) * 9 / 16)}
+.wall .tiles{display:flex;flex-wrap:nowrap;align-items:flex-start;justify-content:flex-start;gap:var(--g);width:100%;overflow-x:auto;padding:0 16px 12px;scroll-padding-inline:16px}
+.wall .tile{flex:0 0 auto}
+.wall .tile .lb{color:rgba(243,246,252,.72) !important}
+.wall .tile .lb b{color:#FFDA20 !important}
+@media (max-width:700px){.wall{overflow-y:auto;justify-content:flex-start}.wall .tiles{flex-wrap:wrap}.tile .scr{width:calc((100vw - 48px) / 2)}}
+/* לינק שקט לקונספטים שפסלנו, בפינה השמאלית התחתונה */
+.rejected{position:fixed;left:max(16px,env(safe-area-inset-left));bottom:max(22px,env(safe-area-inset-bottom));z-index:6;
+  font-weight:700;font-size:13px;color:var(--muted);text-decoration:none;padding:7px 12px;border-radius:999px;
+  background:var(--glass);border:1px solid var(--glass-line);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.rejected:hover{color:var(--ink)}
+.rejected:focus-visible{outline:2px solid var(--active);outline-offset:2px}
+@media (max-width:900px){.rejected{bottom:auto;top:max(64px,env(safe-area-inset-top))}}
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <div class="scene" id="scene">
+    <img crossorigin="anonymous" id="bg" alt="עמדת קבלה במלון עם מסך אנכי">
+    <div class="screen" id="screen"><video id="v" data-file="videos/small-details.mp4" muted loop playsinline autoplay preload="auto"></video></div>
+  </div>
+</div>
+
+<nav class="bar lobbies" aria-label="בחירת לובי">
+  <span class="lab">לובי</span>
+  <button type="button" data-lobby="0" aria-pressed="true">לובי מעוצב</button>
+  <button type="button" data-lobby="1" aria-pressed="false">כנען</button>
+  <button type="button" data-lobby="2" aria-pressed="false">THE YACHT</button>
+  <button type="button" data-lobby="3" aria-pressed="false">רוטשילד 22</button>
+  <button type="button" data-lobby="4" aria-pressed="false">נוצ'ה</button>
+  <button type="button" data-lobby="5" aria-pressed="false">נורדוי</button>
+</nav>
+
+<nav class="bar concepts" aria-label="מעבר בין האופציות">
+  <button type="button" data-file="videos/small-details.mp4" aria-pressed="true"><span class="n">1</span>הפרטים הקטנים</button>
+  <button type="button" data-file="videos/real-moments.mp4" aria-pressed="false"><span class="n">2</span>רגעים מצולמים</button>
+  <button type="button" data-all aria-pressed="false">שניהם במקביל</button>
+</nav>
+
+<div class="wall" aria-label="כל האופציות במקביל">
+  <button type="button" class="playall" id="playAll"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12 2.2v11.6c0 .6-.7 1-1.2.7l-9-5.8c-.5-.3-.5-1 0-1.3l9-5.8c.5-.3 1.2.1 1.2.7z"/></svg><span>הפעלה של כולם יחד</span></button>
+  <div class="tiles">
+  <div class="tile"><div class="scr"><video data-file="videos/small-details.mp4" muted loop playsinline preload="metadata"></video></div><div class="lb"><b>1</b>הפרטים הקטנים</div></div>
+  <div class="tile"><div class="scr"><video data-file="videos/real-moments.mp4" muted loop playsinline preload="metadata"></video></div><div class="lb"><b>2</b>רגעים מצולמים</div></div>
+  </div>
+</div>
+
+
+<script>
+// נתיבי הקבצים נבנים משורש האתר ב-JS: השרת משכתב כל נתיב שמתחיל ב-/ לנתיב יחסי, ובעמוד מקונן זה שובר אותם
+const A = (f) => new URL('resources/mockups/fattal-reception/' + f, location.href).href;
+document.querySelectorAll('video[data-file]').forEach(el => { el.src = A(el.dataset.file); });
+// כל לובי: התמונה, גודלה בפיקסלים, וארבע פינות המסך הירוק שנמדדו בה (שמאל-עליון, ימין-עליון, ימין-תחתון, שמאל-תחתון)
+const LOBBIES = [
+  { src: A('img/lobby.jpg'),      w: 1376, h: 768, view: [250, 20, 1050, 640], q: [[534, 89], [768, 89], [768, 524], [534, 524]] },
+  { src: A('img/canaan.jpg'),     w: 1264, h: 848, q: [[746, 244], [937, 230], [937, 657], [746, 640]] },
+  { src: A('img/yacht.jpg'),      w: 1264, h: 848, q: [[688, 378], [819, 377], [820, 619], [689, 619]] },
+  { src: A('img/rothschild.jpg'), w: 1264, h: 848, q: [[708, 348], [818, 348], [818, 535], [708, 535]] },
+  { src: A('img/nucha.jpg'),      w: 1264, h: 848, q: [[1019, 363], [1178, 359], [1178, 654], [1019, 641]] },
+  { src: A('img/nordoy.jpg'),     w: 1264, h: 848, q: [[899, 294], [1061, 284], [1061, 590], [899, 577]] },
+];
+const scene = document.getElementById('scene'), bg = document.getElementById('bg'), screenEl = document.getElementById('screen');
+bg.src = LOBBIES[0].src;
+const v = document.getElementById('v');
+let cur = 0;
+
+// הומוגרפיה מריבוע המקור (0,0)-(w,h) אל ארבע נקודות היעד, כ-matrix3d של CSS
+function solve(A, b) {
+  const n = b.length;
+  for (let i = 0; i < n; i++) {
+    let p = i; for (let r = i + 1; r < n; r++) if (Math.abs(A[r][i]) > Math.abs(A[p][i])) p = r;
+    [A[i], A[p]] = [A[p], A[i]]; [b[i], b[p]] = [b[p], b[i]];
+    for (let r = i + 1; r < n; r++) { const f = A[r][i] / A[i][i]; for (let c = i; c < n; c++) A[r][c] -= f * A[i][c]; b[r] -= f * b[i]; }
+  }
+  const x = new Array(n);
+  for (let i = n - 1; i >= 0; i--) { let s = b[i]; for (let c = i + 1; c < n; c++) s -= A[i][c] * x[c]; x[i] = s / A[i][i]; }
+  return x;
+}
+function quadMatrix(w, h, d) {
+  const s = [[0, 0], [w, 0], [w, h], [0, h]], A = [], b = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = s[i], [u, t] = d[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+    A.push([0, 0, 0, x, y, 1, -t * x, -t * y]); b.push(t);
+  }
+  const [a, bb, c, dd, e, f, g, hh] = solve(A, b);
+  return `matrix3d(${a},${dd},0,${g},${bb},${e},0,${hh},0,0,1,0,${c},${f},0,1)`;
+}
+function layout() {
+  const L = LOBBIES[cur];
+  // view: optional crop [x0,y0,x1,y1] in image pixels that must stay visible (zooms closer to the screen);
+  // any spare viewport space is filled with more of the photo around it, never past its edges
+  const V = L.view || [0, 0, L.w, L.h];
+  const k = Math.min(innerWidth / (V[2] - V[0]), innerHeight / (V[3] - V[1]));
+  const W = Math.min(innerWidth, L.w * k), H = Math.min(innerHeight, L.h * k);
+  const clamp = (a, lo, hi) => Math.max(lo, Math.min(hi, a));
+  const ox = clamp((V[0] + V[2]) / 2 * k - W / 2, 0, L.w * k - W), oy = clamp((V[1] + V[3]) / 2 * k - H / 2, 0, L.h * k - H);
+  scene.style.width = W + 'px'; scene.style.height = H + 'px';
+  bg.style.width = L.w * k + 'px'; bg.style.height = L.h * k + 'px'; bg.style.left = -ox + 'px'; bg.style.top = -oy + 'px'; bg.style.right = 'auto'; bg.style.bottom = 'auto';
+  // פינות המסך מורחבות ב-1% מהמרכז, כדי לכסות את שולי הירוק
+  const cx = L.q.reduce((s, p) => s + p[0], 0) / 4, cy = L.q.reduce((s, p) => s + p[1], 0) / 4;
+  const d = L.q.map(([x, y]) => [(cx + (x - cx) * 1.012) * k - ox, (cy + (y - cy) * 1.008) * k - oy]);
+  screenEl.style.transform = quadMatrix(screenEl.offsetWidth, screenEl.offsetHeight, d);
+}
+addEventListener('resize', layout);
+
+const wall = [...document.querySelectorAll('.wall video')];
+// גלגלת רגילה (אנכית) גוללת את השורה הצידה
+const tilesRow = document.querySelector('.wall .tiles');
+tilesRow.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && tilesRow.scrollWidth > tilesRow.clientWidth) { e.preventDefault(); tilesRow.scrollLeft -= e.deltaY; } }, { passive: false });
+// כפתור עצירה/ניגון לכל אחד מארבעת הסרטונים במצב "כולם במקביל"; גם לחיצה על הסרטון עצמו עוצרת ומנגנת
+const ICONS = '<svg class="i-pause" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg>' +
+  '<svg class="i-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.2v11.6c0 .6.7 1 1.2.7l9-5.8c.5-.3.5-1 0-1.3l-9-5.8C4.7 1.1 4 1.5 4 2.2z"/></svg>';
+wall.forEach(w => {
+  const tile = w.closest('.tile'), name = tile.querySelector('.lb').textContent;
+  const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'pp'; btn.innerHTML = ICONS;
+  w.parentNode.appendChild(btn);
+  const sync = () => { tile.classList.toggle('paused', w.paused); btn.setAttribute('aria-label', (w.paused ? 'נגן: ' : 'עצור: ') + name); };
+  const toggle = () => { if (w.paused) { const p = w.play(); if (p && p.catch) p.catch(() => {}); } else w.pause(); };
+  btn.addEventListener('click', toggle); w.addEventListener('click', toggle);
+  w.addEventListener('play', sync); w.addEventListener('pause', sync); sync();
+});
+const go = (el) => { const p = el.play(); if (p && p.catch) p.catch(() => {}); };
+document.getElementById('playAll').addEventListener('click', () => wall.forEach(w => { try { w.currentTime = 0; } catch (e) {} go(w); }));
+// החלפת לובי בלי הבזק ירוק: כל התמונות נטענות מראש, והתמונה ומיקום המסך מתחלפים יחד רק אחרי שהתמונה החדשה מוכנה
+const PRE = LOBBIES.map(L => { const im = new Image(); im.decoding = 'async'; im.src = L.src; return im; });
+let want = 0;
+function showLobby(i) {
+  want = i;
+  const im = PRE[i];
+  const swap = () => {
+    if (want !== i || cur === i) return;
+    // המסך זז רק אחרי שהתמונה הנראית עצמה סיימה להיטען, כך שלא נשאר רגע של תמונה ישנה עם מסך במקום חדש
+    const done = () => { if (want !== i) return; cur = i; layout(); };
+    bg.addEventListener('load', done, { once: true });
+    bg.src = LOBBIES[i].src;
+    if (bg.complete && bg.naturalWidth && bg.currentSrc === LOBBIES[i].src) { bg.removeEventListener('load', done); done(); }
+  };
+  if (im.complete && im.naturalWidth) { (im.decode ? im.decode() : Promise.resolve()).then(swap, swap); }
+  else { im.addEventListener('load', swap, { once: true }); }
+}
+document.querySelectorAll('.bar.lobbies button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.bar.lobbies button').forEach(o => o.setAttribute('aria-pressed', o === b ? 'true' : 'false'));
+  showLobby(+b.dataset.lobby);
+}));
+document.querySelectorAll('.bar.concepts button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.bar.concepts button').forEach(o => o.setAttribute('aria-pressed', o === b ? 'true' : 'false'));
+  if (b.hasAttribute('data-all')) {
+    // כולם במקביל: עוצרים את המסך בלובי, ומתחילים את ארבעת הסרטונים יחד מההתחלה
+    // הסרטונים מחכים עצורים: הצופה מפעיל אחד, או את כולם בכפתור הייעודי
+    v.pause(); document.body.classList.add('all');
+    wall.forEach(w => { w.pause(); try { w.currentTime = 0; } catch (e) {} });
+    return;
+  }
+  document.body.classList.remove('all'); wall.forEach(w => w.pause());
+  v.src = A(b.dataset.file); v.load(); go(v);
+}));
+layout(); go(v);
+</script>
+</body>
+</html>
